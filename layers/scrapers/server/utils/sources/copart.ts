@@ -663,7 +663,7 @@ async function run(
   const results: RawScrapedVehicle[] = []
   const seenVehicleKeys = new Set<string>()
   let hasPartialCollection = false
-  let skippedLargeDamageTotal = 0
+  let largeDamageTotal = 0
 
   try {
     await setCopartPageSizePreference(context, log)
@@ -751,7 +751,7 @@ async function run(
 
     for (const target of saleTargets) {
       const targetLabel = `${target.label} (${target.location})`
-      let skippedLargeDamageByTarget = 0
+      let largeDamageByTarget = 0
       const intercepted: unknown[] = []
       const lotHandler = async (r: Response) => {
         if ((r.headers()['content-type'] ?? '').includes('json')) {
@@ -818,11 +818,8 @@ async function run(
         const largeDamageText = [damageDisplay, damageRaw, damageClassificationRaw, titleRaw]
           .filter(Boolean)
           .join(' | ')
-        if (isLargeDamageCopart(largeDamageText)) {
-          skippedLargeDamageByTarget += 1
-          skippedLargeDamageTotal += 1
-          continue
-        }
+        // Grande monta/sucata também é coletada; o filtro de /oportunidades decide se aparece.
+        const isLargeDamage = isLargeDamageCopart(largeDamageText)
         const auctionStatusRaw = extractCopartAuctionStatusRaw(lot)
         const auctionStatus = normalizeCopartAuctionStatus(auctionStatusRaw) ?? 'upcoming'
         const saleStatusRaw = extractCopartSaleStatusRaw(lot)
@@ -832,6 +829,10 @@ async function run(
         const dedupeKey = lotNum || lotUrl
         if (seenVehicleKeys.has(dedupeKey)) continue
         seenVehicleKeys.add(dedupeKey)
+        if (isLargeDamage) {
+          largeDamageByTarget += 1
+          largeDamageTotal += 1
+        }
 
         const thumbAbsolute = absoluteCopartUrl(thumbRaw)
         const thumb = normalizeCopartImageUrl(thumbAbsolute)
@@ -872,14 +873,14 @@ async function run(
         })
       }
 
-      if (skippedLargeDamageByTarget > 0) log(`[copart] ${targetLabel}: ${skippedLargeDamageByTarget} lote(s) ignorado(s) por grande monta/sucata.`)
+      if (largeDamageByTarget > 0) log(`[copart] ${targetLabel}: ${largeDamageByTarget} lote(s) de grande monta/sucata coletado(s).`)
     }
   }
   finally {
     await context.close()
   }
 
-  if (skippedLargeDamageTotal > 0) log(`[copart] ${skippedLargeDamageTotal} lote(s) descartado(s) por grande monta/sucata.`)
+  if (largeDamageTotal > 0) log(`[copart] ${largeDamageTotal} lote(s) de grande monta/sucata coletado(s).`)
   log(`[copart] Total: ${results.length} veículo(s).`)
   if (hasPartialCollection) {
     throw new PartialScraperResultError('[copart] coleta parcial; uma ou mais páginas da API falharam.', results)

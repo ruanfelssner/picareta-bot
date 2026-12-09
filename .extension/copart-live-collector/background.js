@@ -13,6 +13,9 @@ const LIVE_AUCTION_EVENT_DB = "picareta-live-auction-events";
 const LIVE_AUCTION_EVENT_STORE = "events";
 const LIVE_AUCTION_EVENT_RETENTION_MS = 8 * 24 * 60 * 60 * 1000;
 const LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY = "liveAuctionLocalSnapshots:v2";
+const LIVE_AUCTION_LOCAL_SNAPSHOT_RETENTION_MS = 3 * 24 * 60 * 60 * 1000;
+const LIVE_AUCTION_LOCAL_SNAPSHOT_MAX_SESSIONS = 30;
+const LIVE_AUCTION_LOCAL_SNAPSHOT_MAX_CHARS = 4_000_000;
 let activeConditionalJob = null;
 let conditionalTabId = null;
 let localSnapshotPublishQueue = Promise.resolve();
@@ -23,11 +26,13 @@ chrome.action.onClicked.addListener((tab) => {
 });
 
 chrome.runtime.onStartup.addListener(() => {
+  void compactLiveAuctionLocalSnapshots();
   void ensureConditionalWorker();
   void flushLiveAuctionEventOutbox();
 });
 
 chrome.runtime.onInstalled.addListener(() => {
+  void compactLiveAuctionLocalSnapshots();
   void ensureConditionalWorker();
   void flushLiveAuctionEventOutbox();
 });
@@ -151,7 +156,7 @@ async function loginPicaretaExtension(message) {
     return { ok: false, status: response.status, body };
   }
 
-  await chrome.storage.local.set({
+  await setLocalStorageWithRecovery({
     [EXTENSION_ACCESS_TOKEN_STORAGE_KEY]: body.accessToken,
     [EXTENSION_USER_STORAGE_KEY]: body.user,
     [EXTENSION_EXPIRES_AT_STORAGE_KEY]: typeof body.expiresAt === "string" ? body.expiresAt : null,
@@ -204,7 +209,7 @@ async function getPicaretaExtensionSession(options = {}) {
     await logoutPicaretaExtension();
     return { ok: false, status: response.status, body };
   }
-  await chrome.storage.local.set({ [EXTENSION_USER_STORAGE_KEY]: body.user });
+  await setLocalStorageWithRecovery({ [EXTENSION_USER_STORAGE_KEY]: body.user });
   return {
     ok: true,
     status: 200,
@@ -221,7 +226,7 @@ async function getExtensionDeviceId() {
   const current = stored[EXTENSION_DEVICE_ID_STORAGE_KEY];
   if (typeof current === "string" && current.trim()) return current.trim();
   const deviceId = crypto.randomUUID();
-  await chrome.storage.local.set({ [EXTENSION_DEVICE_ID_STORAGE_KEY]: deviceId });
+  await setLocalStorageWithRecovery({ [EXTENSION_DEVICE_ID_STORAGE_KEY]: deviceId });
   return deviceId;
 }
 
@@ -443,7 +448,7 @@ async function getConditionalWorkerId() {
     return stored[CONDITIONAL_WORKER_ID_STORAGE_KEY].trim();
   }
   const workerId = `browser-${crypto.randomUUID()}`;
-  await chrome.storage.local.set({ [CONDITIONAL_WORKER_ID_STORAGE_KEY]: workerId });
+  await setLocalStorageWithRecovery({ [CONDITIONAL_WORKER_ID_STORAGE_KEY]: workerId });
   return workerId;
 }
 
@@ -630,13 +635,83 @@ async function storeLiveAuctionLocalSnapshots(message, sender) {
     stored += items.length;
   }
 
+  const saved = await writeLiveAuctionLocalSnapshots(pruneLiveAuctionLocalSnapshots(snapshots));
+  if (!saved) return { ok: false, status: 500, body: { message: "Não foi possível manter o snapshot local da extensão." } };
+  return { ok: true, status: 200, body: { stored } };
+}
+
+function liveAuctionLocalSnapshotTime(snapshot) {
+  const time = Date.parse(snapshot?.updatedAt ?? "");
+  return Number.isFinite(time) ? time : 0;
+}
+
+function pruneLiveAuctionLocalSnapshots(snapshots, now = Date.now()) {
+  const entries = Object.entries(snapshots ?? {})
+    .filter(([, snapshot]) => snapshot && typeof snapshot === "object")
+    .map(([key, snapshot]) => ({ key, snapshot, time: liveAuctionLocalSnapshotTime(snapshot) }))
+    .filter((entry) => now - entry.time <= LIVE_AUCTION_LOCAL_SNAPSHOT_RETENTION_MS)
+    .sort((first, second) => second.time - first.time)
+    .slice(0, LIVE_AUCTION_LOCAL_SNAPSHOT_MAX_SESSIONS);
+
+  let total = 0;
+  const kept = [];
+  for (const entry of entries) {
+    const size = entry.key.length + JSON.stringify(entry.snapshot).length;
+    if (kept.length && total + size > LIVE_AUCTION_LOCAL_SNAPSHOT_MAX_CHARS) break;
+    kept.push(entry);
+    total += size;
+  }
+  return Object.fromEntries(kept.map((entry) => [entry.key, entry.snapshot]));
+}
+
+async function writeLiveAuctionLocalSnapshots(snapshots) {
   try {
     await chrome.storage.local.set({ [LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY]: snapshots });
+    return true;
   }
-  catch {
-    return { ok: false, status: 500, body: { message: "Não foi possível manter o snapshot local da extensão." } };
+  catch (error) {
+    console.warn("[live-auction-collector:bg] falha ao gravar snapshots locais", error);
+    if (!isStorageQuotaError(error)) return false;
   }
-  return { ok: true, status: 200, body: { stored } };
+
+  const newest = Object.fromEntries(Object.entries(snapshots).slice(0, 1));
+  try {
+    await chrome.storage.local.remove(LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY);
+    if (!Object.keys(newest).length) return true;
+    await chrome.storage.local.set({ [LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY]: newest });
+    return true;
+  }
+  catch (error) {
+    console.warn("[live-auction-collector:bg] snapshots locais descartados", error);
+    await chrome.storage.local.remove(LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY).catch(() => undefined);
+    return false;
+  }
+}
+
+function compactLiveAuctionLocalSnapshots() {
+  const operation = localSnapshotPublishQueue.then(async () => {
+    const snapshots = await readLiveAuctionLocalSnapshots();
+    const pruned = pruneLiveAuctionLocalSnapshots(snapshots);
+    if (Object.keys(pruned).length === Object.keys(snapshots).length) return;
+    await writeLiveAuctionLocalSnapshots(pruned);
+  });
+  localSnapshotPublishQueue = operation.catch(() => undefined);
+  return operation;
+}
+
+function isStorageQuotaError(error) {
+  return /quota/i.test(error instanceof Error ? error.message : String(error ?? ""));
+}
+
+async function setLocalStorageWithRecovery(values) {
+  try {
+    await chrome.storage.local.set(values);
+  }
+  catch (error) {
+    if (!isStorageQuotaError(error)) throw error;
+    await chrome.storage.local.remove(LIVE_AUCTION_LOCAL_SNAPSHOTS_KEY);
+    await chrome.storage.local.set(values);
+  }
 }
 
 async function getLiveAuctionLocalState(sessionKey, sessionKeys = []) {

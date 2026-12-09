@@ -57,6 +57,40 @@ function snapshotPublisher() {
     .then(() => plain(storage['liveAuctionLocalSnapshots:v2']))
 }
 
+function quotaBackground(quota = Infinity) {
+  const storage = {}
+  const noOp = () => {}
+  const local = {
+    async get(keys) {
+      return Object.fromEntries([keys].flat().filter(key => Object.hasOwn(storage, key)).map(key => [key, plain(storage[key])]))
+    },
+    async set(values) {
+      if (JSON.stringify({ ...storage, ...plain(values) }).length > quota) throw new Error('Resource::kQuotaBytes quota exceeded')
+      Object.assign(storage, plain(values))
+    },
+    async remove(keys) { for (const key of [keys].flat()) delete storage[key] },
+  }
+  const context = vm.createContext({
+    URL,
+    console: { warn: noOp },
+    crypto: { randomUUID: () => 'device-1' },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({ accessToken: 'token-1', user: { id: 'u1' }, expiresAt: null }) }),
+    chrome: {
+      action: { onClicked: { addListener: noOp } },
+      runtime: { onStartup: { addListener: noOp }, onInstalled: { addListener: noOp }, onMessage: { addListener: noOp } },
+      alarms: { onAlarm: { addListener: noOp }, create: noOp, clear: async () => true },
+      tabs: { onUpdated: { addListener: noOp }, onRemoved: { addListener: noOp }, get: async () => { throw new Error('Sem abas no teste') } },
+      storage: { local, session: { async get() { return {} }, async set() {} } },
+    },
+  })
+  vm.runInContext(background.replace('void ensureConditionalWorker();\n\nchrome.runtime.onMessage', 'chrome.runtime.onMessage'), context)
+  return { context, storage }
+}
+
+const SNAPSHOTS_KEY = 'liveAuctionLocalSnapshots:v2'
+const daysAgo = days => new Date(Date.now() - days * 24 * 60 * 60 * 1000).toISOString()
+const sender = { url: 'https://www.copart.com.br/lot/1157950' }
+
 const captured = {
   source: 'copart', auctionId: '10477', lot: '38', code: '1157950',
   brand: 'Renault', model: 'Clio', description: 'Renault Clio', fipe: 29343,
@@ -137,6 +171,57 @@ test('publicações simultâneas de abas preservam ambas as sessões', async () 
   await Promise.all(messages.map(message => publish(message)))
   const snapshots = await publish({ source: 'copart', snapshots: [] })
   assert.equal(Object.keys(snapshots).length, 2)
+})
+
+test('login grava o token mesmo com os snapshots ocupando toda a cota', async () => {
+  const { context, storage } = quotaBackground(600)
+  storage[SNAPSHOTS_KEY] = { 'copart:x:copart:1': { updatedAt: new Date().toISOString(), items: ['x'.repeat(500)] } }
+  const result = await context.loginPicaretaExtension({ phone: '51999999999', password: 'segredo' })
+  assert.equal(result.ok, true)
+  assert.equal(storage.picaretaExtensionAccessToken, 'token-1')
+  assert.equal(storage.picaretaExtensionDeviceId, 'device-1')
+  assert.equal(Object.hasOwn(storage, SNAPSHOTS_KEY), false)
+})
+
+test('publicar descarta sessões com mais de 3 dias, inclusive as reenviadas pela página', async () => {
+  const { context, storage } = quotaBackground()
+  storage[SNAPSHOTS_KEY] = { 'copart:https://www.copart.com.br:copart:antigo': { updatedAt: daysAgo(10), items: [captured] } }
+  await context.publishLiveAuctionLocalSnapshots({ source: 'copart', snapshots: [
+    { sessionKey: 'copart:reenviado', updatedAt: Date.parse(daysAgo(5)), items: [captured] },
+    { sessionKey: 'copart:10477', updatedAt: Date.now(), items: [captured] },
+  ] }, sender)
+  assert.deepEqual(Object.keys(storage[SNAPSHOTS_KEY]), ['copart:https://www.copart.com.br:copart:10477'])
+})
+
+test('publicar mantém no máximo as 30 sessões mais recentes', async () => {
+  const { context, storage } = quotaBackground()
+  const snapshots = Array.from({ length: 40 }, (_, index) => ({ sessionKey: `copart:${index}`, updatedAt: Date.now() - index * 60_000, items: [captured] }))
+  await context.publishLiveAuctionLocalSnapshots({ source: 'copart', snapshots }, sender)
+  const keys = Object.keys(storage[SNAPSHOTS_KEY])
+  assert.equal(keys.length, 30)
+  assert.ok(keys.includes('copart:https://www.copart.com.br:copart:0'))
+  assert.ok(!keys.includes('copart:https://www.copart.com.br:copart:30'))
+})
+
+test('cota estourada ao publicar mantém só a sessão mais recente em vez de travar', async () => {
+  const { context, storage } = quotaBackground(1_200)
+  const item = { ...captured, description: 'x'.repeat(300) }
+  const result = await context.publishLiveAuctionLocalSnapshots({ source: 'copart', snapshots: [
+    { sessionKey: 'copart:velho', updatedAt: Date.now() - 60_000, items: [item] },
+    { sessionKey: 'copart:novo', updatedAt: Date.now(), items: [item] },
+  ] }, sender)
+  assert.equal(result.ok, true)
+  assert.deepEqual(Object.keys(storage[SNAPSHOTS_KEY]), ['copart:https://www.copart.com.br:copart:novo'])
+})
+
+test('compactação na inicialização libera snapshots vencidos já gravados', async () => {
+  const { context, storage } = quotaBackground()
+  storage[SNAPSHOTS_KEY] = {
+    'copart:x:copart:antigo': { updatedAt: daysAgo(20), items: [captured] },
+    'copart:x:copart:atual': { updatedAt: new Date().toISOString(), items: [captured] },
+  }
+  await context.compactLiveAuctionLocalSnapshots()
+  assert.deepEqual(Object.keys(storage[SNAPSHOTS_KEY]), ['copart:x:copart:atual'])
 })
 
 

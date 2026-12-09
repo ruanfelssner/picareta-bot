@@ -122,7 +122,7 @@ interface VehicleRecord {
 - `auctionStatus = "finished"` não deve aparecer em "Próximos"
 - `auctionStatus = "finished"` sem `saleStatus = "sold"` não deve ser enviado por WhatsApp
 - `saleStatus = "sold"` pode ser enviado por WhatsApp como resultado vendido, com `soldPrice` e `% FIPE` quando disponíveis
-- Grande monta, sucata, perda total e irrecuperável não devem ser persistidos/exibidos nas listas de compra
+- Grande monta, sucata, perda total e irrecuperável são persistidos; as listas de compra os ocultam por padrão e só exibem quando o filtro de grande monta é selecionado
 - `externalId = sha1(source + url)` — upsert por este campo
 - Índice TTL no MongoDB: `{ expiresAt: 1 }` com `expireAfterSeconds: 0`
 

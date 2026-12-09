@@ -87,7 +87,7 @@ Cada `AuctionComboRule` define um critério de inclusão ou exclusão:
 - `Condicional` da Copart vira `saleStatus = "conditional"` quando esse texto aparecer nos dados coletados.
 - `Vendido`, `Condicional` e `Não vendido` do Claudio Kuss vêm do endpoint `json_lance_historico.php` e viram `saleStatus = "sold" | "conditional" | "not_sold"` com `auctionStatus = "finished"`.
 - Quando o Claudio Kuss retorna `Vendido`, o valor final é persistido em `soldPrice`.
-- Grande monta, sucata, perda total e irrecuperável são descartados e não devem aparecer nas listas.
+- Grande monta, sucata, perda total e irrecuperável são coletados e persistidos (Copart deixou de descartá-los no bot 0.53.0; Sodré e VIP já não filtravam). Quem decide a exibição é o consumidor: em `/oportunidades` do Picareta eles ficam fora do recorte padrão e só aparecem com o filtro `Grande monta`.
 
 ---
 
