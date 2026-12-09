@@ -231,3 +231,23 @@ test('Freitas trata HTTP 500 na maioria dos detalhes como instabilidade, preserv
     return true
   })
 })
+
+test('Freitas para após 5 falhas de detalhe e preserva os veículos já coletados', async () => {
+  const lots = freitasListing(list).lots
+  const mock = mockRequest([lots.map(item => item.card).join(''), empty])
+  const details: string[] = []
+  const request = async (url: string) => {
+    const target = new URL(url), number = Number(target.searchParams.get('loteNumero'))
+    if (target.pathname.endsWith('/LoteDetalhes')) details.push(String(number))
+    // Lote 1 ok; do 2 em diante o detalhe falha de forma definitiva.
+    if (target.pathname.endsWith('/LoteDetalhes') && number >= 2) throw new Error(`[freitas] Detalhe sem dados no lote ${number}.`)
+    return mock.request(url)
+  }
+  await assert.rejects(runFreitasScraper({ log: quiet }, request), (error: unknown) => {
+    assert.ok(error instanceof PartialScraperResultError)
+    assert.equal(error.vehicles.length, 1)
+    assert.match(error.message, /interrompida após 5 falhas/)
+    return true
+  })
+  assert.equal(details.length, 6, 'não consulta lotes depois da 5ª falha')
+})

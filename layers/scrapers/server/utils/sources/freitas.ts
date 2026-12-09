@@ -8,6 +8,9 @@ export { FREITAS_LIST_URL, FREITAS_TIMEOUT_MS } from '../freitas-session'
 const PAGE_SIZE = 12
 const MAX_PAGES = 500
 const RETRY_DELAY_MS = 15_000
+// Falhas definitivas de detalhe raramente são isoladas: ao chegar neste limite a
+// coleta para e salva o que já foi capturado como parcial, sem varrer o restante.
+export const FREITAS_MAX_DETAIL_FAILURES = 5
 const TRANSIENT_ERROR = /\bHTTP 5\d\d\b|AbortError|Failed to fetch|timeout/i
 const IMAGE_HOSTS = new Set(['www.freitasleiloeiro.com.br', 'freitasleiloeiro.com.br', 'cdn3.freitasleiloeiro.com.br'])
 export interface FreitasLot { auctionId: string; lot: string; url: string; card: string }
@@ -190,6 +193,9 @@ export async function runFreitasScraper(options: ScraperOptions = {}, request?: 
         if (!retry && TRANSIENT_ERROR.test(message)) retryLots.push(lot)
         else if (retry && /\bHTTP 500 em \S+\/Leiloes\/LoteDetalhes\?/.test(message)) unavailable.push(lot.url)
         else failures.push(message)
+        if (failures.length >= FREITAS_MAX_DETAIL_FAILURES) {
+          throw new Error(`[freitas] Coleta interrompida após ${failures.length} falhas de detalhe. ${[...new Set(failures)].slice(0, 3).join('; ')}`)
+        }
       }
       if (vehicle) {
         options.signal?.throwIfAborted()

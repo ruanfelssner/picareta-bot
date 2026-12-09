@@ -39,3 +39,7 @@ A variável global legada `SCRAPER_SOURCE_TIMEOUT_MS=300000`, presente no exempl
 ## HTTP 500 em detalhes (0.44.2)
 
 O portal responde HTTP 500 no detalhe de lote inexistente/removido e oscila com 5xx sob carga. Lotes com 5xx/timeout são repetidos uma vez após 15 s; detalhe com HTTP 500 repetido é ignorado como indisponível, salvo quando atinge mais da metade dos lotes (falha "Portal instável"). Parciais passam a ser salvas no cloud sem fechar o snapshot. Detalhes: [13-scrapers-zero-resultados.md](13-scrapers-zero-resultados.md).
+
+## Limite de falhas nos detalhes (0.53.1)
+
+A coleta de detalhes para ao somar 5 falhas definitivas (`FREITAS_MAX_DETAIL_FAILURES`), tanto no Docker quanto no worker local de fallback. Os veículos já capturados são entregues como parcial (`PartialScraperResultError`), sem fechar o snapshot, e a mensagem traz até 3 causas distintas. Não contam para o limite: erros temporários (5xx/timeout, repetidos uma vez ao final) e HTTP 500 persistente de lote removido. Bloqueio 401/403/429 continua interrompendo na hora.
