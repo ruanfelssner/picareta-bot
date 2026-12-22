@@ -24,6 +24,9 @@ export async function loadMarketHistory(includeWithoutFipe = false): Promise<Mar
       source: { $nin: [...DISABLED_AUCTION_SOURCES] },
       saleStatus: { $in: ['sold', 'conditional'] },
       ...(includeWithoutFipe ? {} : { fipe: { $gt: 0 } }),
+      // O Picareta espelha o resultado ao vivo no lote raspado da mesma
+      // ocorrência; a venda já está contada na captura da extensão.
+      liveResultMirroredFrom: { $exists: false },
       $or: [
         { soldPrice: { $gt: 0 } },
         { price: { $gt: 0 } },
