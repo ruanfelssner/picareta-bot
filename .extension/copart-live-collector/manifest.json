@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "name": "Picareta Smart Assistant",
   "description": "Assistente inteligente para análise e coleta de veículos em leilões ao vivo.",
-  "version": "0.28.6",
+  "version": "0.29.0",
   "icons": {
     "16": "icons/icon-16.png",
     "32": "icons/icon-32.png",
@@ -44,7 +44,11 @@
         "https://*.sodresantoro.com.br/*",
         "http://*.sodresantoro.com.br/*",
         "https://www.pestanaleiloes.com.br/agenda-de-leiloes/*/aovivo*",
-        "https://pestanaleiloes.com.br/agenda-de-leiloes/*/aovivo*"
+        "https://pestanaleiloes.com.br/agenda-de-leiloes/*/aovivo*",
+        "https://*.freitasleiloeiro.com.br/Leiloes/Painel*",
+        "https://*.freitasleiloeiro.com.br/leiloes/painel*",
+        "https://*.freitasleiloeiro.com.br/Leiloes/Pregao/*",
+        "https://*.freitasleiloeiro.com.br/leiloes/pregao/*"
       ],
       "js": [
         "content.js"

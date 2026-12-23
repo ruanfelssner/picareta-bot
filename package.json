@@ -1,6 +1,6 @@
 {
   "name": "bot-anuncios",
-  "version": "0.53.3",
+  "version": "0.54.0",
   "private": true,
   "packageManager": "pnpm@10.22.0",
   "type": "module",

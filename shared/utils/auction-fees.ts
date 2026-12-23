@@ -2,14 +2,18 @@ import type { VehicleRecord, VehicleSource } from '../types/vehicle'
 
 export type FeeVehicleKind = 'moto' | 'carro_passeio' | 'caminhonete_suv' | 'caminhao'
 
-export type PublishedAuctionFees = { commissionRate: number; operationalExpenses: number }
+// `logistics` só existe quando o leiloeiro publica a remoção separadamente (Freitas).
+export type PublishedAuctionFees = { commissionRate: number; operationalExpenses: number; logistics?: number }
 
 export function normalizePublishedAuctionFees(value: unknown): PublishedAuctionFees | null {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return null
-  const { commissionRate, operationalExpenses } = value as Record<string, unknown>
+  const { commissionRate, operationalExpenses, logistics } = value as Record<string, unknown>
   if (typeof commissionRate !== 'number' || !Number.isFinite(commissionRate) || commissionRate < 0 || commissionRate > 1
     || typeof operationalExpenses !== 'number' || !Number.isFinite(operationalExpenses) || operationalExpenses < 0) return null
-  return { commissionRate, operationalExpenses: Math.round(operationalExpenses * 100) / 100 }
+  if (logistics != null && (typeof logistics !== 'number' || !Number.isFinite(logistics) || logistics < 0)) return null
+  const terms: PublishedAuctionFees = { commissionRate, operationalExpenses: Math.round(operationalExpenses * 100) / 100 }
+  if (typeof logistics === 'number') terms.logistics = Math.round(logistics * 100) / 100
+  return terms
 }
 
 export interface VehicleFeeEstimate {
@@ -77,16 +81,20 @@ export function formatAuctionFeeMoney(value: number | null): string {
 }
 
 export function estimateVehicleFees(vehicle: FeeVehicleInput, priceOverride?: number | null, publishedFees?: unknown): VehicleFeeEstimate | null {
-  const basePrice = normalizePositiveMoney(priceOverride ?? vehicle.soldPrice ?? vehicle.price, vehicle.source === 'pampasul' || vehicle.source === 'pestana')
+  const usesPublishedFees = vehicle.source === 'pestana' || vehicle.source === 'freitas'
+  const basePrice = normalizePositiveMoney(priceOverride ?? vehicle.soldPrice ?? vehicle.price, vehicle.source === 'pampasul' || usesPublishedFees)
   if (basePrice == null) return null
 
-  if (vehicle.source === 'pestana') {
+  // Pestana e Freitas publicam as condições do lote na sala; sem elas, não presumir taxas.
+  if (usesPublishedFees) {
     const terms = normalizePublishedAuctionFees(publishedFees)
     if (!terms) return null
     const commission = Math.round(basePrice * terms.commissionRate * 100) / 100
-    const feesTotal = Math.round((commission + terms.operationalExpenses) * 100) / 100
+    const logistics = vehicle.source === 'freitas' ? terms.logistics ?? 0 : 0
+    const feesTotal = Math.round((commission + terms.operationalExpenses + logistics) * 100) / 100
     return {
-      source: vehicle.source, basePrice, commission, ...terms, dsal: 0, fixedFees: 0, logistics: 0,
+      source: vehicle.source, basePrice, commission, commissionRate: terms.commissionRate,
+      operationalExpenses: terms.operationalExpenses, dsal: 0, fixedFees: 0, logistics,
       feesTotal, total: Math.round((basePrice + feesTotal) * 100) / 100,
       vehicleKind: inferVehicleKind(vehicle), mode: 'auction',
     }
@@ -114,6 +122,15 @@ export function estimateVehicleFees(vehicle: FeeVehicleInput, priceOverride?: nu
 
 export function formatVehicleFeeEstimateTitle(estimate: VehicleFeeEstimate | null): string | null {
   if (!estimate) return null
+
+  if (estimate.source === 'freitas') {
+    return [
+      `Comissão ${Math.round((estimate.commissionRate ?? 0) * 10000) / 100}%: ${formatAuctionFeeMoney(estimate.commission)}`,
+      `Despesas operacionais: ${formatAuctionFeeMoney(estimate.operationalExpenses ?? null)}`,
+      `Logística: ${formatAuctionFeeMoney(estimate.logistics)}`,
+      `Taxas totais: ${formatAuctionFeeMoney(estimate.feesTotal)}`,
+    ].join(' · ')
+  }
 
   if (estimate.source === 'pestana') {
     return [

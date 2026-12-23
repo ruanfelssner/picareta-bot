@@ -168,6 +168,7 @@ test('modo financeiro usa a regra compartilhada e não aguarda consultas à base
     return context.exports
   }
   const fees = compile('../shared/utils/auction-fees.ts')
+  const freitasIdentity = compile('../layers/cars/server/utils/freitas-live-identity.ts')
   let authorized = false
   const forbidden = () => { throw new Error('não deve consultar histórico, modelo ou capturas') }
   const modules = {
@@ -183,6 +184,7 @@ test('modo financeiro usa a regra compartilhada e não aguarda consultas à base
     '../../utils/live-auction-capture': { recordLiveAuctionCapture: forbidden },
     '../../utils/live-assistant-fipe-reference': {},
     '../../utils/pestana-live-identity': { resolvePestanaLiveIdentity: forbidden },
+    '../../utils/freitas-live-identity': freitasIdentity,
   }
   let body = { ...lot(), feesOnly: true }
   const route = compile('../layers/cars/server/api/vehicles/live-assistant.post.ts', {
@@ -200,4 +202,9 @@ test('modo financeiro usa a regra compartilhada e não aguarda consultas à base
   assert.equal(pestana.metrics.feeEstimate.total, 18415)
   body = { ...lot({ source: 'pestana', bid: 15300 }), feesOnly: true }
   assert.equal((await route.default({})).metrics.feeEstimate, null)
+  body = { ...lot({ source: 'freitas', auctionId: '8238', lot: '228', bid: 18500, publishedFees: { commissionRate: 0.05, operationalExpenses: 2350, logistics: 500 } }), feesOnly: true }
+  const freitas = await route.default({})
+  assert.equal(freitas.metrics.feeEstimate.commission, 925)
+  assert.equal(freitas.metrics.feeEstimate.logistics, 500)
+  assert.equal(freitas.metrics.feeEstimate.total, 22275)
 })

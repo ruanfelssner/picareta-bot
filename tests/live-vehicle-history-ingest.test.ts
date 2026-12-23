@@ -70,6 +70,7 @@ function harness() {
         if (id === '../../utils/live-auction-capture') return { recordLiveAuctionCapture: async () => true }
         if (id === '../../utils/favorite-lot-result') return { shareFavoriteLotResultIfNeeded: async () => {}, shareLiveLotResultIfRequested: async () => {} }
         if (id === '../../utils/pestana-live-identity') return {}
+        if (id === '../../utils/freitas-live-identity') return require(resolve('layers/cars/server/utils/freitas-live-identity.ts'))
         if (id === '../../utils/sodre-live-identity') return { areVehicleBrandsCompatible: (first: string, second: string) => first === second }
         if (id === '../../utils/live-vehicle-sync-outbox') return {
           enqueueLiveVehicleSync: async (payload: Record<string, unknown>) => {

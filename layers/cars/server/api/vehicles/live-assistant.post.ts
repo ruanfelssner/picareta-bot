@@ -1,4 +1,5 @@
 import { resolvePestanaLiveIdentity } from '../../utils/pestana-live-identity'
+import { freitasLotUrl, normalizeFreitasAuctionId, normalizeFreitasLotNumber } from '../../utils/freitas-live-identity'
 import type { VehicleRecord, VehicleSource } from '#shared/types/vehicle'
 import { normalizeDamage } from '#shared/utils/damage'
 import { calculateTotalFipePercent, estimateVehicleFees, normalizePublishedAuctionFees, type PublishedAuctionFees } from '#shared/utils/auction-fees'
@@ -12,7 +13,7 @@ import { findFavoriteLot } from '../../utils/favorite-lot-result'
 import { recordLiveAuctionCapture } from '../../utils/live-auction-capture'
 import { selectLiveAssistantFipeReference, type LiveAssistantFipeReference } from '../../utils/live-assistant-fipe-reference'
 
-type LiveAssistantSource = Extract<VehicleSource, 'copart' | 'vipleiloes' | 'sodre' | 'pestana'>
+type LiveAssistantSource = Extract<VehicleSource, 'copart' | 'vipleiloes' | 'sodre' | 'pestana' | 'freitas'>
 
 type LiveAssistantInput = {
   source: LiveAssistantSource
@@ -38,7 +39,7 @@ type LiveAssistantInput = {
 
 type VehicleCandidate = VehicleRecord & { _id: string }
 
-const SUPPORTED_SOURCES = new Set<LiveAssistantSource>(['copart', 'vipleiloes', 'sodre', 'pestana'])
+const SUPPORTED_SOURCES = new Set<LiveAssistantSource>(['copart', 'vipleiloes', 'sodre', 'pestana', 'freitas'])
 
 export default defineEventHandler(async (event) => {
   useDb()
@@ -139,12 +140,16 @@ function normalizeInput(value: unknown): LiveAssistantInput | null {
     vehicleUrl: nullableString(value['vehicleUrl']),
   }
   const identity = source === 'sodre' ? normalizeSodreLiveIdentity(rawIdentity) : rawIdentity
+  // A Freitas identifica o lote por leilão + número; a URL canônica é a mesma gravada pelo scraper.
+  const isFreitas = source === 'freitas'
+  const auctionId = isFreitas ? normalizeFreitasAuctionId(identity.auctionId) : identity.auctionId
+  const lot = isFreitas ? normalizeFreitasLotNumber(value['lot']) : nullableString(value['lot'])
 
   return {
     source,
-    auctionId: identity.auctionId,
-    lot: nullableString(value['lot']),
-    code: identity.code,
+    auctionId,
+    lot,
+    code: isFreitas ? null : identity.code,
     description: nullableString(value['description']),
     yearModel: nullableString(value['yearModel']),
     brand: nullableString(value['brand']),
@@ -157,9 +162,9 @@ function normalizeInput(value: unknown): LiveAssistantInput | null {
     bid: positiveNumber(value['bid']),
     fipe: positiveNumber(value['fipe']),
     imageUrl,
-    vehicleUrl: identity.vehicleUrl,
+    vehicleUrl: isFreitas ? freitasLotUrl(auctionId, lot) : identity.vehicleUrl,
     allowDatabaseFipeReference: value['allowDatabaseFipeReference'] === true,
-    publishedFees: source === 'pestana' ? normalizePublishedAuctionFees(value['publishedFees']) : null,
+    publishedFees: source === 'pestana' || source === 'freitas' ? normalizePublishedAuctionFees(value['publishedFees']) : null,
   }
 }
 

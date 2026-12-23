@@ -65,7 +65,28 @@
   const VIP_ADAPTER = { id: "vipleiloes", source: "vipleiloes", label: "VIP Leiloes" };
   const SODRE_ADAPTER = { id: "sodre", source: "sodre", label: "Sodre Santoro" };
   const PESTANA_ADAPTER = { id: "pestana", source: "pestana", label: "Pestana Leilões" };
-  const ADAPTERS = [VIP_ADAPTER, SODRE_ADAPTER, PESTANA_ADAPTER, COPART_ADAPTER];
+  const FREITAS_ADAPTER = { id: "freitas", source: "freitas", label: "Freitas Leiloeiro" };
+  const ADAPTERS = [VIP_ADAPTER, SODRE_ADAPTER, PESTANA_ADAPTER, FREITAS_ADAPTER, COPART_ADAPTER];
+  // O Painel 4.0 da Freitas troca título e lance em requisições separadas (status a cada 3 s).
+  // A janela maior impede gravar o resultado do lote anterior no número recém-aberto.
+  const FREITAS_LIVE_TRANSITION_SETTLE_MS = 3000;
+  // Mesmo critério do scraper Freitas: repasse, retirado e cancelado não confirmam resultado.
+  const FREITAS_SALE_STATUS_BY_TEXT = {
+    "VENDIDO": "sold",
+    "ARREMATADO": "sold",
+    "CONDICIONAL": "conditional",
+    "EM CONDICIONAL": "conditional",
+    "VENDA CONDICIONAL": "conditional",
+    "VENDIDO CONDICIONAL": "conditional",
+    "NAO VENDIDO": "not_sold",
+    "NAO ARREMATADO": "not_sold",
+    "SEM LICITANTE": "not_sold",
+    "SEM LANCES": "not_sold",
+  };
+  const FREITAS_BRAND_ALIASES = {
+    VW: "VOLKSWAGEN", GM: "CHEVROLET", CHEV: "CHEVROLET", MMC: "MITSUBISHI", LR: "LAND ROVER",
+    CAOACHERY: "CAOA CHERY", "M.BENZ": "MERCEDES-BENZ", "MERCEDES BENZ": "MERCEDES-BENZ",
+  };
   const SODRE_SALE_STATUS_BY_CLASS = {
     "vendido": "sold",
     "condicional": "conditional",
@@ -106,6 +127,10 @@
     ".act-valor-lance-atual",
     ".act-status-lote-atual",
     "#content-leilao-live",
+    "#dvHeaderLote",
+    "#spnStatusLote",
+    "#spnValorLance",
+    "#spnDescricaoLote",
   ];
 
   if (!isSupportedPage()) return;
@@ -116,6 +141,7 @@
     pestanaAuditLotKey: null,
     pestanaIdentities: new Map(),
     pestanaFees: new Map(),
+    freitasYards: new Map(),
     root: null,
     preview: null,
     status: null,
@@ -1388,7 +1414,7 @@
         localEvent,
       );
       prepareVehicleTransition(mergedEvent);
-      const event = stabilizeCopartLiveEvent(guardSodreLotIdentity(applyFipeOverride(mergedEvent)));
+      const event = stabilizeCopartLiveEvent(guardSodreLotIdentity(applyFipeOverride(applyFreitasKnownYard(mergedEvent))));
       if (isIndividualLotPage()) updateLotChangeNotice(event);
       const signature = getEventSignature(event);
       const shouldRender = options.forceRender || signature !== state.lastSignature;
@@ -1637,7 +1663,7 @@
         <div class="clp-total-percent-metric">
           <span>% da FIPE</span>
           <div class="clp-percent-value"><strong>${totalFipePercent != null ? `${escapeHtml(totalFipePercent)}%` : "—"}</strong><small>total</small></div>
-          <div class="clp-metric-reference" title="${escapeHtml(feeEstimate?.source === "pestana" ? `Comissão: ${formatMoneyValue(feeEstimate.commission)} · Despesas operacionais: ${formatMoneyValue(feeEstimate.operationalExpenses)}` : "Valor total do lance com taxas")}"><span>Valor total</span><strong>${escapeHtml(formatMoneyValue(total))}</strong></div>
+          <div class="clp-metric-reference" title="${escapeHtml(getFeeEstimateTooltip(feeEstimate))}"><span>Valor total</span><strong>${escapeHtml(formatMoneyValue(total))}</strong></div>
         </div>
       </div>
       ${analysisHtml}
@@ -2073,6 +2099,7 @@
 
     const assistantVehicle = isRecord(result.body.vehicle) ? result.body.vehicle : null;
     rememberPestanaIdentity(event, assistantVehicle?.url);
+    rememberFreitasYard(event, assistantVehicle?.yard);
     const assistantFipe = numberOrNull(assistantVehicle?.fipe);
     const currentEvent = getCurrentPreviewEvent();
     const usesDatabaseFipe = assistantVehicle?.fipeOrigin === "database_reference";
@@ -2108,7 +2135,7 @@
 
   function scheduleFeeEstimateRefresh(event) {
     if (!getAnalysisLotKey(event) || event.captureReady === false || !(numberOrNull(event.bid) > 0)) return;
-    if (event.source === "pestana" && !isRecord(event.publishedFees)) return;
+    if (usesPublishedFees(event.source) && !isRecord(event.publishedFees)) return;
     const signature = getFeeEstimateSignature(event);
     if (signature === state.feeEstimateSignature) return;
     state.feeEstimateSignature = signature;
@@ -2626,7 +2653,7 @@
   }
 
   function buildChatAuditSessionLabel(source, auctionId) {
-    const label = source === "vipleiloes" ? "VIP" : source === "sodre" ? "Sodré" : source === "pestana" ? "Pestana" : "Copart";
+    const label = source === "vipleiloes" ? "VIP" : source === "sodre" ? "Sodré" : source === "pestana" ? "Pestana" : source === "freitas" ? "Freitas" : "Copart";
     const timestamp = new Intl.DateTimeFormat("pt-BR", {
       day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false,
     }).format(new Date()).replace(",", "");
@@ -2734,7 +2761,7 @@
   }
 
   function getActiveIntervalMs() {
-    if (getActiveAdapter().id === "pestana") return 2500;
+    if (getActiveAdapter().id === "pestana" || getActiveAdapter().id === "freitas") return 2500;
     return getActiveAdapter().id === "vipleiloes" ? VIP_ACTIVE_INTERVAL_MS : DEFAULT_ACTIVE_INTERVAL_MS;
   }
 
@@ -4264,6 +4291,12 @@
       && String(event.auctionId) === String(storedEvent.auctionId) && String(event.lot) === String(storedEvent.lot)
       && pestanaResult[event.saleStatus]?.test(normalizeForMatch(event.message ?? ""))) return event;
 
+    // Na Freitas o status fica no mesmo quadro do lote aberto (#spnStatusLote) e já passou
+    // pela estabilização de troca de lote; condicional -> vendido deve atualizar o registro.
+    if (event.source === "freitas" && storedEvent.source === "freitas" && event.captureReady !== false
+      && String(event.auctionId) === String(storedEvent.auctionId) && String(event.lot) === String(storedEvent.lot)
+      && FREITAS_SALE_STATUS_BY_TEXT[normalizeFreitasStatusText(event.message)] === event.saleStatus) return event;
+
     const explicitFinal = parseFinalMessage(event.message);
     const explicitStatus = explicitFinal ? inferSaleStatus(explicitFinal.message) : null;
     const sameExplicitLot = explicitFinal?.lot
@@ -5527,7 +5560,7 @@
   function stabilizeCopartLiveEvent(event) {
     // A Sodré troca título, status e foto em momentos diferentes; a mesma janela
     // de estabilização evita juntar o lote novo com dados do anterior.
-    if (!isRecord(event) || !["copart", "sodre", "pestana"].includes(event.source) || isIndividualLotPage()) return event;
+    if (!isRecord(event) || !["copart", "sodre", "pestana", "freitas"].includes(event.source) || isIndividualLotPage()) return event;
 
     const identity = getAnalysisLotKey(event);
     if (!identity) return event;
@@ -5540,7 +5573,8 @@
     }
 
     state.copartLiveIdentityReads += 1;
-    if (Date.now() - state.copartLiveIdentityChangedAt < COPART_LIVE_TRANSITION_SETTLE_MS) {
+    const settleMs = event.source === "freitas" ? FREITAS_LIVE_TRANSITION_SETTLE_MS : COPART_LIVE_TRANSITION_SETTLE_MS;
+    if (Date.now() - state.copartLiveIdentityChangedAt < settleMs) {
       return demoteUnstableCopartEvent(event);
     }
     return event;
@@ -5593,7 +5627,143 @@
     if (adapter.id === "vipleiloes") return buildVipPreviewEvent();
     if (adapter.id === "sodre") return buildSodrePreviewEvent();
     if (adapter.id === "pestana") return buildPestanaPreviewEvent();
+    if (adapter.id === "freitas") return buildFreitasPreviewEvent();
     return buildCopartPreviewEvent();
+  }
+
+  // Painel 4.0 da Freitas. A página www.../Leiloes/Painel só embute o iframe
+  // painel4.../Leiloes/Pregao/:id (outra origem): o iframe responde pela ponte de frames
+  // e o topo contribui apenas com o ID do leilão. O lance vem de #spnLoteMaiorLanceValor,
+  // nunca do botão de próximo lance (#spnValorIncremento). A cidade exibida em
+  // #spnUserLance é do licitante e não é coletada.
+  function buildFreitasPreviewEvent() {
+    const auctionId = findFreitasAuctionId();
+    const lot = normalizeFreitasLot(findFirstText(["#spnLoteNumero"]));
+    const description = readFreitasPlaceholderFree(findFirstText(["#spnDescricaoLote"]));
+    const parsed = parseFreitasDescription(description);
+    const statusText = readFreitasPlaceholderFree(findFirstText(["#spnStatusLote"]));
+    const saleStatus = FREITAS_SALE_STATUS_BY_TEXT[normalizeFreitasStatusText(statusText)] ?? "open";
+    const bidText = readFreitasPlaceholderFree(findFirstText(["#spnLoteMaiorLanceValor"]));
+    const bidValue = parseMoney(bidText);
+    const bid = bidValue > 0 ? bidValue : null;
+    const options = readFreitasPlaceholderFree(findFirstText(["#spnOpcionaisLote"]));
+    const notes = readFreitasPlaceholderFree(findFirstText(["#spnObsLote"]));
+    const damageMatch = `${description ?? ""} ${notes ?? ""}`
+      .match(/\b(?:PEQUENA|M[EÉ]DIA|GRANDE)\s+MONTA\b|\bSEM\s+MONTA\b|\bSUCATA\b|\bPERDA\s+TOTAL\b/i);
+    const vehicleUrl = auctionId && lot
+      ? `https://www.freitasleiloeiro.com.br/Leiloes/LoteDetalhes?leilaoId=${auctionId}&loteNumero=${lot}`
+      : null;
+    return {
+      source: "freitas", auctionId,
+      auctionUrl: auctionId ? `https://www.freitasleiloeiro.com.br/Leiloes/Painel?leilaoId=${auctionId}` : null,
+      lot, code: null, description, brand: parsed?.brand ?? null, model: parsed?.model ?? null, version: null,
+      yearModel: parsed?.yearModel ?? null, fuel: parsed?.fuel ?? null, category: null,
+      damage: damageMatch ? normalizeText(damageMatch[0].toUpperCase()) : null,
+      condition: options, yard: null, consignor: null,
+      imageUrl: findFreitasLotImage(auctionId, lot),
+      bid, bidRaw: bid != null ? `R$ ${bidText}` : null, fipe: null, fipeRaw: null, saleStatus,
+      publishedFees: readFreitasPublishedFees(),
+      eventType: inferEventType({ bid, saleStatus, message: statusText }),
+      message: statusText, fipePercent: null, vehicleUrl,
+      captureReady: Boolean(auctionId && lot && parsed), observedAt: new Date().toISOString(),
+    };
+  }
+
+  function findFreitasAuctionId() {
+    try {
+      const url = new URL(location.href);
+      const id = url.pathname.match(/^\/Leiloes\/Pregao\/([1-9]\d{0,9})\/?$/i)?.[1]
+        ?? (/^\/Leiloes\/Painel\/?$/i.test(url.pathname) ? url.searchParams.get("leilaoId") : null);
+      return id && /^[1-9]\d{0,9}$/.test(id) ? id : null;
+    } catch { return null; }
+  }
+
+  function normalizeFreitasLot(value) {
+    const text = normalizeText(value);
+    return text && /^\d{1,6}$/.test(text) && Number(text) > 0 ? String(Number(text)) : null;
+  }
+
+  // O HTML inicial traz marcadores como "[Descrição do Lote]" e "[0.00]" até o primeiro GET.
+  function readFreitasPlaceholderFree(value) {
+    const text = normalizeText(value);
+    return text && !/^\[[^\]]*\]$/.test(text) ? text : null;
+  }
+
+  function normalizeFreitasStatusText(value) {
+    return normalizeForMatch(value ?? "").replace(/[!.]+$/, "").trim();
+  }
+
+  // Mesmo formato do scraper: "I/FORD FOCUS 2L FC FLEX, 12/13, PLACA: F__-___1, GASOLINA/ÁLCOOL, PRATA".
+  function parseFreitasDescription(description) {
+    if (!description) return null;
+    const identity = description.replace(/^I\//i, "");
+    const match = identity.match(/^([A-Z.]+)[/ ]([^,]+),\s*(\d{2}|\d{4})\s*\/\s*(\d{2}|\d{4})\b/i);
+    if (!match) return null;
+    const rawBrand = match[1].trim().toUpperCase();
+    const toYear = (value) => {
+      const year = Number(value);
+      return year < 100 ? (year <= 30 ? 2000 : 1900) + year : year;
+    };
+    const segments = description.split(",").map(value => value.trim());
+    return {
+      brand: FREITAS_BRAND_ALIASES[rawBrand] ?? rawBrand,
+      model: normalizeText(match[2]),
+      yearModel: `${toYear(match[3])}/${toYear(match[4])}`,
+      fuel: segments.find(value => /^(?:GASOL|ALC|ÁLC|DIESEL|FLEX|ELETR|HIBR|HÍBR)/i.test(value)) ?? null,
+    };
+  }
+
+  // Galeria do lote no iframe #ifrSlideFotos (mesma origem do painel, lida por getElements).
+  // A pasta do CDN repete leilão e lote: foto de outro lote ainda carregada é descartada.
+  function findFreitasLotImage(auctionId, lot) {
+    if (!auctionId || !lot) return null;
+    for (const image of getElements([".carousel-item img", ".card-lotes img"])) {
+      const url = normalizeImageUrl(image.currentSrc || image.getAttribute?.("src"));
+      const match = url?.match(/\/LEILOES\/(\d+)\/FOTOS\/(\d+)\//i);
+      if (match && String(Number(match[1])) === auctionId && String(Number(match[2])) === lot) return url;
+    }
+    return null;
+  }
+
+  // Comissão (%), despesas operacionais e logística publicadas no cabeçalho do lote.
+  function readFreitasPublishedFees() {
+    const parseDecimal = (value) => {
+      const text = readFreitasPlaceholderFree(value);
+      if (!text || !/^(?:\d{1,3}(?:\.\d{3})+|\d+)(?:,\d{1,2})?$|^\d+\.\d{1,2}$/.test(text)) return null;
+      const number = Number(/,/.test(text) || /\.\d{3}/.test(text) ? text.replace(/\./g, "").replace(",", ".") : text);
+      return Number.isFinite(number) && number >= 0 ? Math.round(number * 100) / 100 : null;
+    };
+    const percent = parseDecimal(findFirstText(["#spnPorcComissao"]));
+    const expenses = parseDecimal(findFirstText(["#spnLoteDespAdm"]));
+    const logistics = parseDecimal(findFirstText(["#spnLoteLogistica"]));
+    if (percent == null || percent > 100 || expenses == null || logistics == null) return null;
+    return { commissionRate: Math.round(percent * 100) / 10000, operationalExpenses: expenses, logistics };
+  }
+
+  function rememberFreitasYard(event, yard) {
+    const value = normalizeText(yard);
+    if (event?.source !== "freitas" || !event.auctionId || !event.lot || !event.description || !value) return;
+    if (state.freitasYards.size >= 2000) state.freitasYards.delete(state.freitasYards.keys().next().value);
+    state.freitasYards.set(`${event.auctionId}:${event.lot}`, { description: normalizeForMatch(event.description), yard: value });
+  }
+
+  // O painel não mostra o pátio. Reaproveita o pátio do veículo já raspado, devolvido
+  // pela análise para o mesmo leilão/lote/título, para os filtros de UF.
+  function applyFreitasKnownYard(event) {
+    if (!isRecord(event) || event.source !== "freitas" || event.yard || !event.auctionId || !event.lot || !event.description) return event;
+    const known = state.freitasYards.get(`${event.auctionId}:${event.lot}`);
+    return known?.description === normalizeForMatch(event.description) ? { ...event, yard: known.yard } : event;
+  }
+
+  function usesPublishedFees(source) {
+    return source === "pestana" || source === "freitas";
+  }
+
+  function getFeeEstimateTooltip(feeEstimate) {
+    const base = `Comissão: ${formatMoneyValue(feeEstimate?.commission)} · Despesas operacionais: ${formatMoneyValue(feeEstimate?.operationalExpenses)}`;
+    if (feeEstimate?.source === "pestana") return base;
+    if (feeEstimate?.source === "freitas") return `${base} · Logística: ${formatMoneyValue(feeEstimate.logistics)}`;
+    return "Valor total do lance com taxas";
   }
 
   function buildPestanaPreviewEvent() {
@@ -7451,12 +7621,13 @@
   function buildReactiveFeeEstimate(baseFeeEstimate, bid) {
     if (bid == null || bid <= 0 || !isRecord(baseFeeEstimate)) return null;
 
-    if (baseFeeEstimate.source === "pestana") {
+    if (usesPublishedFees(baseFeeEstimate.source)) {
       const rate = numberOrNull(baseFeeEstimate.commissionRate), expenses = numberOrNull(baseFeeEstimate.operationalExpenses);
       if (rate == null || rate > 1 || expenses == null) return null;
+      const logistics = baseFeeEstimate.source === "freitas" ? numberOrNull(baseFeeEstimate.logistics) ?? 0 : 0;
       const commission = Math.round(bid * rate * 100) / 100;
-      const feesTotal = Math.round((commission + expenses) * 100) / 100;
-      return { ...baseFeeEstimate, basePrice: bid, commission, dsal: 0, fixedFees: 0, logistics: 0, feesTotal, total: Math.round((bid + feesTotal) * 100) / 100 };
+      const feesTotal = Math.round((commission + expenses + logistics) * 100) / 100;
+      return { ...baseFeeEstimate, basePrice: bid, commission, dsal: 0, fixedFees: 0, logistics, feesTotal, total: Math.round((bid + feesTotal) * 100) / 100 };
     }
 
     const fixedFees = numberOrNull(baseFeeEstimate.fixedFees) ?? 0;
@@ -7697,6 +7868,7 @@
 
   function getAdapterForEvent(event) {
     if (event?.source === PESTANA_ADAPTER.source) return PESTANA_ADAPTER;
+    if (event?.source === FREITAS_ADAPTER.source) return FREITAS_ADAPTER;
     if (event?.source === VIP_ADAPTER.source) return VIP_ADAPTER;
     if (event?.source === SODRE_ADAPTER.source) return SODRE_ADAPTER;
     if (event?.source === COPART_ADAPTER.source || event?.source === "copart-live") return COPART_ADAPTER;
@@ -7706,6 +7878,7 @@
 
   function adapterMatchesHref(adapter, href) {
     if (adapter.id === "pestana") return isPestanaHref(href);
+    if (adapter.id === "freitas") return isFreitasHref(href);
     if (adapter.id === "vipleiloes") return isVipHref(href);
     if (adapter.id === "sodre") return isSodreHref(href);
     return isCopartHref(href);
@@ -7718,6 +7891,19 @@
       return url.protocol === "https:" && !url.username && !url.password
         && ["www.pestanaleiloes.com.br", "pestanaleiloes.com.br"].includes(url.hostname)
         && /^\/agenda-de-leiloes\/[1-9]\d*\/aovivo\/?$/i.test(url.pathname);
+    } catch { return false; }
+  }
+
+  // Página pública do painel (embute o iframe) e o próprio pregão no Painel 4.0.
+  // Player, galeria e demais rotas do painel4 não carregam o assistente.
+  function isFreitasHref(href) {
+    try {
+      const url = new URL(href);
+      if (url.protocol !== "https:" || url.username || url.password) return false;
+      if (["www.freitasleiloeiro.com.br", "freitasleiloeiro.com.br"].includes(url.hostname)) {
+        return /^\/Leiloes\/Painel\/?$/i.test(url.pathname) && /^[1-9]\d{0,9}$/.test(url.searchParams.get("leilaoId") ?? "");
+      }
+      return /^painel\d*\.freitasleiloeiro\.com\.br$/i.test(url.hostname) && /^\/Leiloes\/Pregao\/[1-9]\d{0,9}\/?$/i.test(url.pathname);
     } catch { return false; }
   }
 

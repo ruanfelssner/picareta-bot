@@ -122,6 +122,7 @@
 - Os snapshots de sessões locais devem permanecer no armazenamento da extensão entre reinícios e ser listados com origem, leilão, data e quantidade de lotes para permitir comparar coletas de dias anteriores.
 - Valores ausentes nos eventos da auditoria não podem ser convertidos em `R$ 0`; o evento terminal de um lote deve prevalecer sobre mensagens genéricas posteriores e a tela deve alertar quando uma captura final não tiver resultado correspondente no log da extensão ou no log do Bot.
 - O log do leilão deve guardar exclusivamente as mensagens reais do chat cujo texto começa com `Sistema:`, descartando rótulos da interface, valores isolados e eventos sintéticos; tanto o painel da extensão quanto `Mensagens do log` devem listar primeiro as mensagens mais recentes.
+- Freitas Leiloeiro (bot 0.54.0 / extensão 0.29.0): o painel deve funcionar em `https://www.freitasleiloeiro.com.br/Leiloes/Painel?leilaoId=:id` e no iframe `https://painel4.freitasleiloeiro.com.br/Leiloes/Pregao/:id`, lendo número, título, status, maior lance, comissão, despesas operacionais e logística do lote aberto; mostrar FIPE (do veículo raspado ou referência), margem com as taxas publicadas e média de mercado; salvar somente resultados explícitos (Vendido/Arrematado, Condicional, Não vendido/Sem lances), com a URL canônica `LoteDetalhes?leilaoId=&loteNumero=` do scraper. A cidade do licitante não é pátio; a UF vem do veículo já raspado. Ver `docs/27-extensao-freitas-ao-vivo.md`.
 
 ## POC de leilão público integrado ao WhatsApp
 

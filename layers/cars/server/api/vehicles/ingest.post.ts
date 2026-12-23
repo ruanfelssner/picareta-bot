@@ -11,8 +11,9 @@ import { shareFavoriteLotResultIfNeeded, shareLiveLotResultIfRequested } from '.
 import { recordLiveAuctionCapture } from '../../utils/live-auction-capture'
 import { copartAuctionRoomUrl } from '#shared/utils/copart-auction-room'
 import { resolvePestanaLiveIdentity } from '../../utils/pestana-live-identity'
+import { freitasLotUrl, normalizeFreitasAuctionId, normalizeFreitasLotNumber } from '../../utils/freitas-live-identity'
 
-type LiveAuctionSource = Extract<VehicleSource, 'copart' | 'vipleiloes' | 'sodre' | 'pestana'>
+type LiveAuctionSource = Extract<VehicleSource, 'copart' | 'vipleiloes' | 'sodre' | 'pestana' | 'freitas'>
 
 type LiveAuctionExtensionEvent = {
   source: LiveAuctionSource
@@ -77,7 +78,7 @@ type SkippedVehicleSummary = {
 const MAX_BATCH_SIZE = 25
 const FINAL_SALE_STATUSES: VehicleSaleStatus[] = ['sold', 'conditional', 'not_sold']
 const PESTANA_PICKUP_CATEGORIES = new Set(['CAMIONETE', 'CAMIONETES', 'CAMINHONETE', 'CAMINHONETES', 'CAMIONETA', 'CAMIONETAS'])
-const SUPPORTED_EXTENSION_SOURCES = new Set<LiveAuctionSource>(['copart', 'vipleiloes', 'sodre', 'pestana'])
+const SUPPORTED_EXTENSION_SOURCES = new Set<LiveAuctionSource>(['copart', 'vipleiloes', 'sodre', 'pestana', 'freitas'])
 const BRAZIL_STATE_CODES = new Set([
   'AC', 'AL', 'AM', 'AP', 'BA', 'CE', 'DF', 'ES', 'GO', 'MA', 'MG', 'MS', 'MT',
   'PA', 'PB', 'PE', 'PI', 'PR', 'RJ', 'RN', 'RO', 'RR', 'RS', 'SC', 'SE', 'SP', 'TO',
@@ -447,7 +448,9 @@ function normalizeInput(value: unknown): LiveAuctionExtensionEvent | null {
     imageUrl,
     vehicleUrl: normalizeUrl(value['vehicleUrl'], source),
   }
-  const identity = source === 'sodre' ? normalizeSodreLiveIdentity(rawIdentity) : rawIdentity
+  const identity = source === 'sodre' ? normalizeSodreLiveIdentity(rawIdentity)
+    : source === 'freitas' ? normalizeFreitasIdentity(rawIdentity, value['lot'])
+      : rawIdentity
   const fipe = toNumber(value['fipe']) ?? toNumber(value['fipeRaw'])
   const saleStatus = normalizeSaleStatus(value['saleStatus'], value['message'])
   const finalSale = extractFinalSalePrice(value['message'])
@@ -461,7 +464,7 @@ function normalizeInput(value: unknown): LiveAuctionExtensionEvent | null {
       ?? (identity.auctionId ? `${source}:${identity.auctionId}` : null),
     auctionUrl: source === 'copart' ? copartAuctionRoomUrl(value['auctionUrl']) : normalizeUrl(value['auctionUrl'], source),
     shareFinalResult: value['shareFinalResult'] === true,
-    lot: normalizeText(value['lot']),
+    lot: source === 'freitas' ? normalizeFreitasLotNumber(value['lot']) : normalizeText(value['lot']),
     code: identity.code,
     chassisRaw: normalizeText(value['chassisRaw'] ?? value['chassis']),
     chassisNormalized: normalizeChassis(value['chassisNormalized'] ?? value['chassisRaw'] ?? value['chassis']),
@@ -491,6 +494,13 @@ function normalizeInput(value: unknown): LiveAuctionExtensionEvent | null {
     message: normalizeText(value['message']),
     observedAt: toDate(value['observedAt']) ?? new Date(),
   }
+}
+
+// O link vindo da página nunca substitui a identidade leilão + lote: a URL canônica
+// é a mesma do scraper, e um link divergente não pode gravar outro veículo.
+function normalizeFreitasIdentity<T extends { auctionId: string | null; code: string | null; vehicleUrl: string | null }>(identity: T, lot: unknown): T {
+  const auctionId = normalizeFreitasAuctionId(identity.auctionId)
+  return { ...identity, auctionId, code: null, vehicleUrl: freitasLotUrl(auctionId, lot) }
 }
 
 function buildVehicleUpdate(vehicle: NormalizedVehicle): Partial<NormalizedVehicle> {
@@ -717,7 +727,7 @@ function getRawLogContext(value: unknown): Record<string, string | number | null
 
 function buildVehicleUrl(item: LiveAuctionExtensionEvent): string | null {
   if (item.vehicleUrl) return item.vehicleUrl
-  if (item.source === 'pestana') return null
+  if (item.source === 'pestana' || item.source === 'freitas') return null
 
   if (item.source === 'vipleiloes') {
     const slug = item.code && /[a-z]/i.test(item.code) ? item.code : null
@@ -863,6 +873,7 @@ function normalizeSource(value: unknown): LiveAuctionSource {
   if (text === 'VIPLEILOES' || text === 'VIP LEILOES' || text === 'VIP-LEILOES') return 'vipleiloes'
   if (text === 'SODRE' || text === 'SODRE SANTORO' || text === 'SODRESANTORO') return 'sodre'
   if (text === 'PESTANA' || text === 'PESTANA LEILOES') return 'pestana'
+  if (text === 'FREITAS' || text === 'FREITAS LEILOEIRO' || text === 'FREITAS LEILOES') return 'freitas'
   return 'copart'
 }
 
@@ -945,7 +956,8 @@ function normalizeUrl(value: unknown, source: LiveAuctionSource = 'copart'): str
       : source === 'sodre'
         ? 'https://leilao.sodresantoro.com.br'
         : source === 'pestana' ? 'https://www.pestanaleiloes.com.br'
-        : 'https://www.copart.com.br'
+          : source === 'freitas' ? 'https://www.freitasleiloeiro.com.br'
+            : 'https://www.copart.com.br'
     const url = new URL(text, baseUrl)
     return url.protocol === 'http:' || url.protocol === 'https:' ? url.toString() : null
   }
