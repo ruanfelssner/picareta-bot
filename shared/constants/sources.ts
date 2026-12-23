@@ -21,7 +21,7 @@ export const SOURCE_META: Record<VehicleSource, SourceMeta> = {
   'lucinei': { name: 'Lucinei Automóveis', color: '#0891B2' },
   'vardana': { name: 'Vardana Leilões', color: '#9333EA', images: { baseUrl: 'https://www.vardanaleiloes.com.br/vardana/', hosts: ['www.vardanaleiloes.com.br', 'vardanaleiloes.com.br', 'vardana.com.br'], referer: 'https://www.vardanaleiloes.com.br/vardana/' } },
   'megaleiloes': { name: 'Mega Leilões', color: '#E11D48' },
-  'superbid': { name: 'Superbid', color: '#EA580C' },
+  'superbid': { name: 'Superbid', color: '#EA580C', enabled: false },
   'leiloesjudiciais': { name: 'Leilões Judiciais', color: '#65A30D' },
   'vipleiloes': { name: 'VIP Leilões', color: '#0F766E', schedulePriority: 2, aliases: ['vip'] },
   'mgl': { name: 'MGL', color: '#4F46E5' },

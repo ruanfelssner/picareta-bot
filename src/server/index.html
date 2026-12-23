@@ -2191,10 +2191,6 @@
           <span class="source-dot dot-mega"></span> Mega Leilões
           <span class="source-state-icon" aria-hidden="true"></span>
         </button>
-        <button class="source-btn" data-source="superbid" data-run-state="idle" onclick="selectSource(this)">
-          <span class="source-dot dot-superbid"></span> Superbid
-          <span class="source-state-icon" aria-hidden="true"></span>
-        </button>
         <button class="source-btn" data-source="leiloesjudiciais" data-run-state="idle" onclick="selectSource(this)">
           <span class="source-dot dot-lj"></span> Leilões Judiciais
           <span class="source-state-icon" aria-hidden="true"></span>
@@ -2282,10 +2278,6 @@
         <label class="selection-row">
           <input type="checkbox" id="sel-megaleiloes" onchange="toggleSelectSource('megaleiloes', this.checked)">
           <span>Mega Leilões</span>
-        </label>
-        <label class="selection-row">
-          <input type="checkbox" id="sel-superbid" onchange="toggleSelectSource('superbid', this.checked)">
-          <span>Superbid</span>
         </label>
         <label class="selection-row">
           <input type="checkbox" id="sel-leiloesjudiciais" onchange="toggleSelectSource('leiloesjudiciais', this.checked)">
@@ -5893,7 +5885,6 @@ function updateSelectionControls() {
     "lucinei",
     "vardana",
     "megaleiloes",
-    "superbid",
     "leiloesjudiciais",
     "vipleiloes",
     "pestana",

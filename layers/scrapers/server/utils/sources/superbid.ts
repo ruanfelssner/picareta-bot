@@ -1,5 +1,6 @@
 import type { AuctionFilters } from '#shared/types/filters'
 import type { RawScrapedVehicle, ScraperSource } from '../source-types'
+import { assertAuctionSourceEnabled } from '../../../../../shared/constants/sources'
 
 const BASE_URL = 'https://www.superbid.net'
 const CATEGORY_PATH = '/categorias/carros-motos/carros'
@@ -298,6 +299,7 @@ async function run(
   _filters: AuctionFilters,
   options?: { log?: (msg: string) => void; signal?: AbortSignal },
 ): Promise<RawScrapedVehicle[]> {
+  assertAuctionSourceEnabled('superbid')
   const log = options?.log ?? console.log
   const signal = options?.signal
   const maxPages = parseMaxPagesFromEnv()

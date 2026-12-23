@@ -1,4 +1,5 @@
 import type { AuctionVehicle } from "../formatters/auction-card.js";
+import { assertAuctionSourceEnabled } from "../../shared/constants/sources.js";
 import type { AuctionFilters } from "../integrations/mongo.js";
 
 const BASE_URL = "https://www.superbid.net";
@@ -464,6 +465,7 @@ export async function scrapeSuperbid(
   _filters: AuctionFilters,
   options?: { headless?: boolean; log?: (msg: string) => void; signal?: AbortSignal }
 ): Promise<AuctionVehicle[]> {
+  assertAuctionSourceEnabled("superbid");
   const log = options?.log ?? console.log;
   const signal = options?.signal;
   const maxPages = parseMaxPagesFromEnv();

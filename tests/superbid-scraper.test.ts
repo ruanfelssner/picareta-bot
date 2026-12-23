@@ -69,30 +69,12 @@ test('Superbid extrai dados públicos da oferta', () => {
 })
 
 for (const [name, scrape] of scrapers) {
-  test(`Superbid (${name}) pagina pela API e deduplica ofertas`, async () => {
-    const second = { ...offer, id: 5048437 }
-    const { result, urls } = await withFetch(
-      url => json({ total: 40, start: 0, limit: 30, offers: new URL(url).searchParams.get('pageNumber') === '1' ? [offer] : [second, offer] }),
-      () => scrape(),
+  test(`Superbid (${name}) está desativada e recusa a coleta sem nenhuma chamada HTTP`, async () => {
+    let calls = 0
+    await assert.rejects(
+      withFetch(() => { calls += 1; return json({ total: 1, start: 0, limit: 30, offers: [offer] }) }, () => scrape()),
+      /Superbid: fonte desativada/,
     )
-    assert.equal(urls.length, 2)
-    assert.ok(urls.every(url => url.startsWith('https://offer-query.superbid.net/seo/offers/?')))
-    assert.deepEqual(result.map(car => car.url.split('-').at(-1)), ['5048436', '5048437'])
-  })
-
-  test(`Superbid (${name}) falha com erro claro em bloqueio Cloudflare em vez de retornar 0`, async () => {
-    const blocked = () => new Response('<!DOCTYPE html><title>Just a moment...</title>', { status: 403 })
-    await assert.rejects(withFetch(blocked, () => scrape()), /\[superbid\] API de ofertas respondeu HTTP 403 \(bloqueio\/desafio Cloudflare\)/)
-  })
-
-  test(`Superbid (${name}) falha com erro claro quando a estrutura da resposta muda`, async () => {
-    await assert.rejects(withFetch(() => json({ items: [] }), () => scrape()), /\[superbid\] Resposta inesperada da API de ofertas/)
-    await assert.rejects(withFetch(() => json({ total: 1, offers: [{ foo: 1 }] }), () => scrape()), /\[superbid\] 1 oferta\(s\) recebida\(s\)/)
-    await assert.rejects(withFetch(() => { throw new TypeError('fetch failed') }, () => scrape()), /\[superbid\] Falha de rede/)
-  })
-
-  test(`Superbid (${name}) mantém lista vazia legítima`, async () => {
-    const { result } = await withFetch(() => json({ total: 0, start: 0, limit: 30, offers: [] }), () => scrape())
-    assert.deepEqual(result, [])
+    assert.equal(calls, 0)
   })
 }
