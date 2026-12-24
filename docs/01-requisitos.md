@@ -225,3 +225,7 @@
 - RF-63.4: validação zod, erros em português sem detalhes internos, logs `[mcp]` sem segredos, timeouts e limites de taxa fixos no código. Busca web via Brave Search (API do Google fechada a novos clientes e desligada em 01/01/2027). ChatGPT Sites não hospeda o servidor MCP; o conector continua no Railway. Configuração e integração em [26-mcp-chatgpt.md](26-mcp-chatgpt.md).
 
 - Superbid deve permanecer desativada por decisão operacional (23/12/2026, 0.53.3), pela mesma política central da Pampa Sul (`enabled: false` em `shared/constants/sources.ts`): sai do catálogo de fontes ativas consumido pelo Picareta (coleta manual, rotina automática diária e agenda/programação dos leilões), da execução direta dos dois scrapers (recusada antes de qualquer HTTP), dos seletores Nuxt/Express e do envio WhatsApp. Registros antigos e rótulos históricos continuam consultáveis. Detalhes do mecanismo em [12-desativacao-pampa-sul.md](12-desativacao-pampa-sul.md).
+
+## Média histórica por monta (0.54.2)
+
+- RF-64: com monta conhecida, a `Análise IA` (extensão, cards e WhatsApp) só pode calcular médias de venda e condicional com veículos da mesma monta. Sem amostra, informar histórico insuficiente em vez de usar outras montas. Ver [business.md](business.md).

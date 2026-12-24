@@ -235,6 +235,8 @@ Critérios de amostra, nesta ordem:
 4. tipo de monta no mercado, com pelo menos 10 vendidos;
 5. mercado geral, com pelo menos 30 vendidos.
 
+Quando a monta do lote é conhecida (pequena, média, grande ou sem monta), só valem os recortes da mesma monta. Os recortes sem monta ficam para lotes sem monta informada ou com texto não classificado (0.54.2).
+
 A média de venda e a média condicional são calculadas em `% da FIPE` usando `soldPrice ?? price` (ou `price` quando não há `soldPrice`). O total recomendado usa a média de venda: `FIPE atual × média de venda`; quando houver regra de taxas para a fonte, o indicador desconta comissão, DSAL, logística e taxas operacionais para exibir o `lance até`. Sem amostra mínima de vendidos, o indicador não é exibido.
 
 Na extensão de leilão ao vivo, o lote atual é cruzado com `scraped_vehicles` por URL, código,
@@ -374,4 +376,4 @@ O envio automático iniciado pelo Picareta passa a aceitar abaixo e dentro da fa
 
 ### Assistente ao vivo: média entre fontes (0.47.7)
 
-Na extensão, a referência principal usa todas as vendas reais compatíveis das fontes ativas, sem priorizar o leiloeiro do lote. A seleção prioriza ano e monta dentro da identidade do veículo; condicionais permanecem separados. Uma venda já fornece referência, inclusive sem FIPE. Cada venda tem o mesmo peso. A origem fica como detalhe extra: `sourceBreakdown` contém média e quantidade por fonte do mesmo recorte principal. Essa regra pertence a `buildLiveVehicleMarketAnalysis`; os critérios legados de outras telas descritos anteriormente não se aplicam ao assistente ao vivo.
+Na extensão, a referência principal usa todas as vendas reais compatíveis das fontes ativas, sem priorizar o leiloeiro do lote. A seleção prioriza ano e monta dentro da identidade do veículo; condicionais permanecem separados. Uma venda já fornece referência, inclusive sem FIPE. Cada venda tem o mesmo peso. A origem fica como detalhe extra: `sourceBreakdown` contém média e quantidade por fonte do mesmo recorte principal. Com monta conhecida, a média usa somente a mesma monta: primeiro no mesmo ano, depois em outros anos do modelo (indicado no rótulo); sem venda da mesma monta, não há média (0.54.2). Sem monta informada, o rótulo avisa `montas variadas`. Essa regra pertence a `buildLiveVehicleMarketAnalysis`; os critérios legados de outras telas descritos anteriormente não se aplicam ao assistente ao vivo.

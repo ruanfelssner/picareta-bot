@@ -61,6 +61,12 @@ function normalizeToken(value: string | null | undefined): string {
     .trim()
 }
 
+// Com a monta conhecida, a média só pode usar vendas da mesma monta: um lote
+// de grande monta não vale o mesmo que o modelo íntegro ou de pequena monta.
+function hasKnownDamage(damage: ReturnType<typeof classifyDamage>): boolean {
+  return damage !== 'sem_info' && damage !== 'outros'
+}
+
 function sourceName(source: VehicleSource): string {
   return SOURCE_META[source]?.name ?? source
 }
@@ -334,7 +340,10 @@ function buildVehicleMarketAnalysisFromGroups(
     minimumSample: GLOBAL_MINIMUM_SAMPLE,
   })
 
-  const match = findCandidate(candidates, groups)
+  const match = findCandidate(
+    hasKnownDamage(damage) ? candidates.filter(candidate => candidate.basis.includes('damage')) : candidates,
+    groups,
+  )
   if (!match) return null
 
   const targetTotal = Math.round(vehicle.fipe * (match.averagePct / 100))
@@ -391,12 +400,15 @@ export function buildLiveVehicleMarketAnalysis(vehicle: VehicleRecord, history: 
   const damage = classifyDamage(vehicle.damage)
   const year = (r: MarketHistoryRecord) => vehicle.year != null && r.year === vehicle.year
   const sameDamage = (r: MarketHistoryRecord) => damage !== 'sem_info' && classifyDamage(r.damage) === damage
-  const candidates: Array<{ basis: VehicleMarketAnalysisBasis; accept: (r: MarketHistoryRecord) => boolean }> = [
+  const allCandidates: Array<{ basis: VehicleMarketAnalysisBasis; accept: (r: MarketHistoryRecord) => boolean }> = [
     { basis: 'model-year-damage', accept: r => year(r) && sameDamage(r) },
     { basis: 'model-year-market', accept: year },
     { basis: 'model-damage', accept: sameDamage },
     { basis: 'model-market', accept: () => true },
   ]
+  const candidates = hasKnownDamage(damage)
+    ? allCandidates.filter(candidate => candidate.basis.includes('damage'))
+    : allCandidates
   for (const candidate of candidates) {
     const sample = records.filter(candidate.accept)
     const sales = sample.filter(r => r.saleStatus === 'sold').map(r => effectivePrice(r)!).filter(Number.isFinite)
@@ -422,7 +434,12 @@ export function buildLiveVehicleMarketAnalysis(vehicle: VehicleRecord, history: 
       conditionalAveragePct: fipe == null || conditional == null ? null : round1(conditional / fipe * 100),
       sourceBreakdown,
       sampleSize: sales.length, basis: candidate.basis,
-      basisLabel: candidateLabel({ key: '', basis: candidate.basis, minimumSample: 1 }, vehicle, sales.length),
+      basisLabel: [
+        candidateLabel({ key: '', basis: candidate.basis, minimumSample: 1 }, vehicle, sales.length),
+        // Só se chega a este recorte quando não há venda do mesmo ano.
+        candidate.basis === 'model-damage' && vehicle.year != null ? 'outros anos' : null,
+        candidate.basis.includes('damage') ? null : 'montas variadas',
+      ].filter(Boolean).join(' · '),
     }
   }
   return null

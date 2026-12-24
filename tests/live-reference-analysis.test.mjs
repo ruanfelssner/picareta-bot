@@ -11,7 +11,7 @@ function modules(overrides = new Map(), globals = {}) {
   const cache = new Map()
   function load(filename) {
     filename = path.resolve(root, filename)
-    for (const [suffix, exports] of overrides) if (filename.endsWith(suffix)) return exports
+    for (const [suffix, exports] of overrides) if (filename.split(path.sep).join('/').endsWith(suffix)) return exports
     if (cache.has(filename)) return cache.get(filename)
     const exports = {}; cache.set(filename, exports)
     const source = readFileSync(filename, 'utf8')
@@ -28,7 +28,7 @@ function modules(overrides = new Map(), globals = {}) {
 }
 const emptySchema = new Map([['/schemas/vehicle.ts', { VehicleModel: {} }]])
 const load = modules(emptySchema)
-const { buildLiveVehicleMarketAnalysis } = load('layers/cars/server/utils/vehicle-market-analysis.ts')
+const { buildLiveVehicleMarketAnalysis, buildVehicleMarketAnalysis } = load('layers/cars/server/utils/vehicle-market-analysis.ts')
 const vehicle = { source: 'sodre', brand: 'Volkswagen', model: 'Gol 1.0', year: 2010, damage: 'Média monta', fipe: null }
 const sold = { ...vehicle, source: 'copart', model: 'GOL', version: 'Gol 1.0 Total Flex', price: 7_000, soldPrice: 8_000, saleStatus: 'sold' }
 
@@ -113,4 +113,33 @@ test('média principal une todas as fontes e pesa vendas, com leiloeiro apenas n
       ['copart', 3, 10_000], ['sodre', 1, 18_000],
     ])
   }
+})
+
+test('grande monta nunca usa a média de outras montas do mesmo ano', () => {
+  const large = { ...vehicle, damage: 'Grande monta' }
+  const others = [sold, { ...sold, damage: 'Pequena monta' }, { ...sold, damage: 'Sem monta' }, { ...sold, damage: null }]
+  assert.equal(buildLiveVehicleMarketAnalysis(large, others), null)
+
+  const result = buildLiveVehicleMarketAnalysis(large, [...others, { ...sold, damage: 'Sucata', year: 2009, soldPrice: 3_000 }])
+  assert.equal(result.averageValue, 3_000)
+  assert.equal(result.sampleSize, 1)
+  assert.equal(result.basis, 'model-damage')
+  assert.match(result.basisLabel, /grande monta.*outros anos/)
+})
+
+test('sem monta informada, a média geral avisa que mistura montas', () => {
+  const result = buildLiveVehicleMarketAnalysis({ ...vehicle, damage: null }, [sold, { ...sold, damage: 'Grande monta', soldPrice: 4_000 }])
+  assert.equal(result.averageValue, 6_000)
+  assert.equal(result.basis, 'model-year-market')
+  assert.match(result.basisLabel, /montas variadas/)
+})
+
+test('cards e WhatsApp também restringem a média à monta do lote', () => {
+  const target = { ...vehicle, source: 'copart', damage: 'Grande monta', fipe: 100_000 }
+  const sale = (damage, soldPrice, year = 2010) => ({ ...target, damage, soldPrice, year, saleStatus: 'sold' })
+  const small = Array.from({ length: 5 }, () => sale('Pequena monta', 60_000))
+  assert.equal(buildVehicleMarketAnalysis(target, small), null)
+  const result = buildVehicleMarketAnalysis(target, [...small, ...Array.from({ length: 3 }, () => sale('Grande monta', 20_000, 2009))])
+  assert.equal(result.averagePct, 20)
+  assert.equal(result.basis, 'model-source-damage')
 })
